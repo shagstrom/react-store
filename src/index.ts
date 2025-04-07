@@ -1,32 +1,39 @@
 import * as React from 'react';
-import { ComponentType, createContext, JSX, memo, ReactElement, ReactNode, useCallback, useContext, useState } from 'react';
+import { ComponentType, FunctionComponent, memo, ReactElement, PropsWithChildren, useCallback, useContext, useState } from 'react';
 
-type MapperType = (state: object) => any | null;
-
-interface StoreProps {
-  initialValue: object;
-  children: ReactNode;
+export interface DispatchProps<U> {
+  dispatch: DispatchFunction<U>;
 }
 
-export type DispatchFunction = (prevState: object) => object;
+type Updater<U> = (prevState: U) => U
 
-type ContextType = [ object, DispatchFunction ] | null;
+export type MapperType<U,V> = ((state: U) => V) | null;
 
-const StoreContext = createContext<ContextType>(null);
+export type DispatchFunction<U> = (updater: Updater<U>) => void;
 
-export function Store({ initialValue, children }: StoreProps) {
-  const [ storeState, setStoreState ] = useState<object>(initialValue);
-  const dispatch = useCallback((updater: (prevState: object) => object) => setStoreState(updater), []) as DispatchFunction;
-  return React.createElement(StoreContext.Provider, { value: [ storeState, dispatch ] }, children) as
-      ReactElement<React.ProviderProps<[object, DispatchFunction]>>;
-}
+export function createStore<U>(initialValue: U) {
 
-export function withStore<T>(mapper: MapperType | null, Component: ComponentType<any>) {
-  const MemoComponent = memo(Component);
-  function WithStore(props: T) : ReactElement {
-    const [ storeState, dispatch ] = useContext(StoreContext) as [ object, DispatchFunction ]; // is not null here
-    const mappedState = mapper ? mapper(storeState) : {};
-    return React.createElement(MemoComponent, { ...props, ...mappedState, dispatch });
+  const storeContext = React.createContext<[ U, DispatchFunction<U> ] | null>(null);
+
+  const Store = function Store(initialValue: U, children?: React.ReactNode) {
+    const [ storeState, setStoreState ] = useState<U>(initialValue);
+    const dispatch = useCallback((updater: Updater<U>) => setStoreState(updater), []);
+    return React.createElement(storeContext.Provider, { value: [ storeState, dispatch ] }, children);
+  } as FunctionComponent<PropsWithChildren> ;
+
+  function withStore<T,V>(mapper: MapperType<U,V>, Component: ComponentType<T & V & DispatchProps<U>>) {
+    const MemoComponent = memo(Component) as ComponentType<T & V & DispatchProps<U>>;
+    return function WithStore(props: T) : ReactElement {
+      const [ storeState, dispatch ] = useContext(storeContext);
+      const mappedState = mapper ? mapper(storeState) : {} as V;
+      return React.createElement(MemoComponent, { ...props, ...mappedState, dispatch });
+    } as FunctionComponent<T>;
   }
-  return WithStore as (props : T & React.Attributes) => JSX.Element;
+
+  return {
+    Store: (({ children }: PropsWithChildren ) => Store(initialValue, children)),
+    withStore: <V>(mapper: MapperType<U,V>) => 
+      <T>(Component: ComponentType<T & V & DispatchProps<U>>) => withStore<T,V>(mapper, Component),
+  }
+
 }

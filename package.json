@@ -2,14 +2,15 @@
   "name": "react-store",
   "description": "A simple React Store, to manage the global state of your application",
   "version": "1.0.0-SNAPSHOT",
+  "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist"
   ],
   "devDependencies": {
-    "@types/react": "^19.0.2",
-    "react": "^19.0.0",
+    "@types/react": "^18.3.1",
+    "react": "^18.3.1",
     "typescript": "^5.7.2"
   },
   "peerDependencies": {
