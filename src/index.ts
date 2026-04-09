@@ -1,12 +1,25 @@
-import * as React from 'react';
-import { FunctionComponent, PropsWithChildren, useCallback, useContext } from 'react';
+import { type ComponentType, createElement, type FunctionComponent, useCallback, useRef, useSyncExternalStore } from 'react';
 
-export type Mapper<U, V> = null | ((state: U) => V);
-export type DispatchProps<U> = { dispatch: DispatchFunction<U> }
-export type DispatchFunction<U> = (updater: Updater<U>) => void;
-export type Updater<U> = (prevState: U) => U
+export type DispatchFunction<U> = (updater: (prevState: U) => U) => void;
 
 export function createStore<U>(initialValue: U) {
+
+  function useStore(): { dispatch: DispatchFunction<U> };
+  function useStore<V extends Record<string, unknown>>(mapper: (state: U) => V): V & { dispatch: DispatchFunction<U> };
+  function useStore<V extends Record<string, unknown>>(mapper?: (state: U) => V) {
+    return useStoreInternal(mapper);
+  }
+
+  function withStore(): <T>(Component: ComponentType<T & { dispatch: DispatchFunction<U> }>) => FunctionComponent<T>;
+  function withStore<V extends Record<string, unknown>>(mapper: (state: U) => V): <T>(Component: ComponentType<T & V & { dispatch: DispatchFunction<U> }>) => FunctionComponent<T>;
+  function withStore<V extends Record<string, unknown>>(mapper?: (state: U) => V) {
+    return function <T>(Component: ComponentType<T & V & { dispatch: DispatchFunction<U> }>) : FunctionComponent<T> {
+      return function WithStore(props: T) {
+        const storeProps = useStoreInternal(mapper);
+        return createElement(Component, { ...props, ...storeProps });
+      }
+    };
+  }
 
   let state = initialValue;
 
@@ -16,7 +29,7 @@ export function createStore<U>(initialValue: U) {
     return state;
   }
 
-  function dispatch(updater: Updater<U>) {
+  function dispatch(updater: (prevState: U) => U) {
     state = updater(state);
     listeners.forEach((listener) => listener())
   }
@@ -28,40 +41,26 @@ export function createStore<U>(initialValue: U) {
 
   const store = { getState, dispatch, subscribe };
 
-  const StoreContext = React.createContext<typeof store>(null);
-  
-  const Store : FunctionComponent<PropsWithChildren> = function Store({ children }: PropsWithChildren) {
-    const storeRef = React.useRef(store)
-    return React.createElement(StoreContext.Provider, { value: storeRef.current }, children);
-  };
+  const EMPTY: Record<string, unknown> = {}
 
-  function useStore(): { dispatch: DispatchFunction<U> };
-  function useStore<V extends object>(mapper: Mapper<U, V>): V & { dispatch: DispatchFunction<U> };
-
-  function useStore<V extends object>(mapper?: Mapper<U, V>) {
-    const store = useContext(StoreContext)
-    const mappedRef = React.useRef<V>(null);
+  function useStoreInternal<V extends Record<string, unknown>>(mapper?: (state: U) => V): V & { dispatch: DispatchFunction<U> } {
+    const mappedRef = useRef<V | typeof EMPTY>();
     const getSnapshot = useCallback(() => {
-      if (!mapper) {
-        return {} as object
+      const next = mapper ? mapper(store.getState()) : EMPTY;
+      if (!mappedRef.current || !shallowEquals(next, mappedRef.current)) {
+        return mappedRef.current = next;
       }
-      const next = mapper(store.getState())
-      if (mappedRef.current && shallowEquals(next, mappedRef.current)) { // TODO fix any
-        return mappedRef.current
-      } else {
-        mappedRef.current = next;
-        return next;
-      }
-    }, [ store ])
-    const mapped = React.useSyncExternalStore(store.subscribe, getSnapshot);
+      return mappedRef.current
+    }, [])
+    const mapped = useSyncExternalStore(store.subscribe, getSnapshot) as V;
     return { ...mapped, dispatch: store.dispatch }
   }
 
-  return { Store, useStore }
+  return { useStore, withStore }
 
 }
 
-function shallowEquals(a: object, b: object) {
+function shallowEquals(a: Record<string, unknown>, b: Record<string, unknown>) {
   if (Object.keys(a).length !== Object.keys(b).length) {
     return false
   }

@@ -1,43 +1,48 @@
-"use strict";
-var __assign = (this && this.__assign) || function () {
-    __assign = Object.assign || function(t) {
-        for (var s, i = 1, n = arguments.length; i < n; i++) {
-            s = arguments[i];
-            for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p))
-                t[p] = s[p];
-        }
-        return t;
-    };
-    return __assign.apply(this, arguments);
-};
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.createStore = createStore;
-var React = require("react");
-var react_1 = require("react");
-function createStore(initialValue) {
-    var context = React.createContext(null);
-    return {
-        Store: function (_a) {
-            var children = _a.children;
-            return Store(context, initialValue, children);
-        },
-        withStore: function (mapper) {
-            return function (Component) { return withStore(context, mapper, Component); };
-        },
-    };
-}
-function Store(StoreContext, initialValue, children) {
-    var _a = (0, react_1.useState)(initialValue), storeState = _a[0], setStoreState = _a[1];
-    var dispatch = (0, react_1.useCallback)(function (updater) { return setStoreState(updater); }, []);
-    return React.createElement(StoreContext.Provider, { value: [storeState, dispatch] }, children);
-}
-;
-function withStore(Context, mapper, Component) {
-    var MemoComponent = (0, react_1.memo)(Component);
-    function WithStore(props) {
-        var _a = (0, react_1.useContext)(Context), storeState = _a[0], dispatch = _a[1];
-        var mappedState = mapper ? mapper(storeState) : {};
-        return React.createElement(MemoComponent, __assign(__assign(__assign({}, props), mappedState), { dispatch: dispatch }));
+import { createElement, useCallback, useRef, useSyncExternalStore } from 'react';
+export function createStore(initialValue) {
+    let state = initialValue;
+    const listeners = new Set();
+    function getState() {
+        return state;
     }
-    return WithStore;
+    function dispatch(updater) {
+        state = updater(state);
+        listeners.forEach((listener) => listener());
+    }
+    function subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+    }
+    const store = { getState, dispatch, subscribe };
+    function useStore(mapper) {
+        return useStoreInternal(mapper);
+    }
+    function withStore(mapper) {
+        return function (Component) {
+            return function WithStore(props) {
+                const storeProps = useStoreInternal(mapper);
+                return createElement(Component, { ...props, ...storeProps });
+            };
+        };
+    }
+    const EMPTY = {};
+    function useStoreInternal(mapper) {
+        const mappedRef = useRef();
+        const getSnapshot = useCallback(() => {
+            const next = mapper ? mapper(store.getState()) : EMPTY;
+            if (!mappedRef.current || !shallowEquals(next, mappedRef.current)) {
+                return mappedRef.current = next;
+            }
+            return mappedRef.current;
+        }, []);
+        const mapped = useSyncExternalStore(store.subscribe, getSnapshot);
+        return { ...mapped, dispatch: store.dispatch };
+    }
+    return { useStore, withStore };
+}
+function shallowEquals(a, b) {
+    if (Object.keys(a).length !== Object.keys(b).length) {
+        return false;
+    }
+    return Object.keys(a).every((key) => a[key] === b[key]);
 }
